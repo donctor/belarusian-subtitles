@@ -1,0 +1,56 @@
+# =========================================================================
+# This project turns large private media into text. Only the *code* and the
+# curated corrections dictionary belong in git — never the videos, audio,
+# prepared scripts, or generated transcripts/subtitles.
+# =========================================================================
+
+# --- Inputs: media & the speaker's prepared script (large / copyrighted) ---
+*.mp4
+*.wav
+*.m4a
+*.mp3
+*.docx
+initial_prompt*.txt
+
+# --- Outputs: transcripts & subtitles (the deliverables) ---
+# (e.g. 227text_for_website_be.txt, video127.txt — old per-video transcripts)
+*.srt
+transcript_*.txt
+transcript.txt
+*_be.txt
+*_ru.txt
+video*.txt
+
+# --- Whisper output caches & pipeline intermediates ---
+whisper_raw*.json
+whisper_window*.json
+cues_be*.json
+*.diarization_cache.json
+speaker_languages.json
+ru_texts*.json
+ru_batch*.json
+
+# --- QA / review working files ---
+belarusian_qa_flags*.txt
+corrections_review.tsv
+flagged_work.tsv
+user_corrections_extracted.json
+be_corrections_proposed.json
+_corrections.json
+
+# --- Logs & backups ---
+*.log
+*.bak
+*.bak[0-9]
+*.orig
+*.pre_marker_fix
+*.EDITED.bak
+
+# --- Old per-video working folders ---
+video1506/
+
+# --- OS / editor / Python ---
+.DS_Store
+.claude/
+__pycache__/
+*.pyc
