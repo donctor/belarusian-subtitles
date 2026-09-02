@@ -109,4 +109,111 @@ this and future videos. `be_postcorrect.py`:
 
 ---
 
+# Podcast → Readable Transcripts Pipeline
+
+A second, related pipeline for a different job: turning **29 podcast
+episodes** (45-90 min, 1-3 speakers, mostly Russian or Belarusian with one
+Ukrainian+Belarusian mixed episode and one all-English episode) into clean,
+speaker-labelled **Markdown transcripts** for the production team to
+proofread. No subtitles, no time cues — just publishable prose, saved with
+enough structure (YAML front matter) that Claude can read a finished
+transcript afterward and draft titles / pull social-media highlights without
+re-parsing it.
+
+It shares the Belarusian alphabet-normalisation + corrections dictionary
+(`be_corrections.json`) with the lecture pipeline above — fixing a word once
+benefits both — and reuses `diarize_transcribe.py`'s audio loading and
+pyannote diarization. What's different: no prepared-script reconciliation
+(podcasts are conversational, there's nothing to reconcile against),
+multi-speaker by default with a per-speaker language map, and paragraph
+output instead of timed cues.
+
+## Files
+
+| File | Role |
+|------|------|
+| `podcast_transcribe.py` | Per-episode pipeline: diarize → transcribe per speaker turn → paragraph breaks on pauses → Belarusian post-correction → Markdown transcript (+ Hunspell QA file if the episode has Belarusian speech). |
+| `run_podcasts.py` | Batch runner: processes every episode listed in `episodes.json`. |
+| `episodes.example.json` | Template for `episodes.json` (copy it and fill in your 29 real episodes — the real file is gitignored since it lists private filenames). |
+
+## How to run
+
+```bash
+# 0. Extract 16 kHz mono audio (same as the lecture pipeline)
+ffmpeg -i ep01.mp4 -ac 1 -ar 16000 -vn podcasts/ep01/audio.wav
+
+# 1. Single-language episode (the common case — most of the 29):
+python3 podcast_transcribe.py podcasts/ep01/audio.wav --transcribe \
+    --slug ep01 --title "Episode 1" --language ru \
+    --episode-dir podcasts/ep01
+#    -> podcasts/ep01/ep01_transcript.md
+#       (+ ep01_be_qa_flags.txt if --language be)
+
+# 2. Mixed-language episode (e.g. the Ukrainian+Belarusian one): identify
+#    speakers first, edit the language map, then transcribe.
+python3 podcast_transcribe.py podcasts/ep03/audio.wav --identify \
+    --episode-dir podcasts/ep03
+#    -> edit podcasts/ep03/speaker_languages.json, e.g.:
+#       { "SPEAKER_00": {"language": "uk", "name": "..."},
+#         "SPEAKER_01": {"language": "be", "name": "..."} }
+python3 podcast_transcribe.py podcasts/ep03/audio.wav --transcribe \
+    --slug ep03 --title "Episode 3" --episode-dir podcasts/ep03
+
+# 3. Or process all 29 in one go:
+cp episodes.example.json episodes.json   # then fill in your real episodes
+python3 run_podcasts.py
+```
+
+`--language` sets the default for any speaker not listed in
+`speaker_languages.json` (Whisper codes: `ru`, `be`, `uk`, `en`). Diarization
+is capped at 3 speakers by default (`--max-speakers`, matches this batch —
+raise or pass `0` to let pyannote infer freely).
+
+## Transcript format
+
+```markdown
+---
+slug: "ep01"
+title: "Episode 1"
+audio_file: "audio.wav"
+duration_min: 58.3
+languages: ["ru"]
+speakers:
+  - id: SPEAKER_00
+    name: "SPEAKER_00"
+    language: "ru"
+    speaking_time_min: 31.2
+  - id: SPEAKER_01
+    name: "SPEAKER_01"
+    language: "ru"
+    speaking_time_min: 27.1
+transcribed_with: "faster-whisper large-v3"
+diarization: pyannote/speaker-diarization-3.1
+generated_at: "2026-09-02T12:00:00Z"
+status: draft
+---
+
+# Episode 1
+
+### SPEAKER_00 (Russian)
+
+Первый абзац этой реплики...
+
+Второй абзац той же реплики (после паузы).
+
+### SPEAKER_01 (Russian)
+
+...
+```
+
+Fill in real speaker names either by hand-editing the `.md` afterward, or by
+setting `"name"` in `speaker_languages.json` before running `--transcribe` so
+names appear in the headings from the start. `status: draft` in the front
+matter is meant to be flipped to `reviewed`/`published` by the production
+team once a transcript has been proofread — Claude can then be pointed at
+the reviewed file to draft a title or pull highlights, reading the front
+matter for context (speakers, language, duration) and the body for content.
+
+---
+
 *Built with [Claude Code](https://claude.com/claude-code).*

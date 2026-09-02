@@ -214,7 +214,8 @@ def _patch_environment_quirks():
         pass  # speechbrain not installed / not pulled in by this pyannote version
 
 
-def run_diarization(waveform, sr, hf_token, min_segment=MIN_SEGMENT_SECONDS):
+def run_diarization(waveform, sr, hf_token, min_segment=MIN_SEGMENT_SECONDS,
+                     min_speakers=None, max_speakers=None):
     import torch
     from pyannote.audio import Pipeline
     from pyannote.audio.pipelines.utils.hook import ProgressHook
@@ -230,16 +231,25 @@ def run_diarization(waveform, sr, hf_token, min_segment=MIN_SEGMENT_SECONDS):
     pipeline.to(device)
 
     pyannote_input = {"waveform": waveform, "sample_rate": sr}
+    # Speaker-count hints (e.g. podcasts capped at 1-3 speakers) measurably
+    # help pyannote avoid spurious extra speakers; omit either to let it
+    # infer freely, same as before this was added.
+    count_kwargs = {}
+    if min_speakers is not None:
+        count_kwargs["min_speakers"] = min_speakers
+    if max_speakers is not None:
+        count_kwargs["max_speakers"] = max_speakers
+
     print(f"Running diarization on {device} (this can take a while for long files)...")
     try:
         with ProgressHook() as hook:
-            diarization = pipeline(pyannote_input, hook=hook)
+            diarization = pipeline(pyannote_input, hook=hook, **count_kwargs)
     except (NotImplementedError, RuntimeError) as e:
         if device.type == "mps":
             print(f"  MPS backend raised '{e}'; falling back to CPU for diarization...")
             pipeline.to(torch.device("cpu"))
             with ProgressHook() as hook:
-                diarization = pipeline(pyannote_input, hook=hook)
+                diarization = pipeline(pyannote_input, hook=hook, **count_kwargs)
         else:
             raise
 
@@ -251,12 +261,13 @@ def run_diarization(waveform, sr, hf_token, min_segment=MIN_SEGMENT_SECONDS):
     return segments
 
 
-def get_diarization(audio_path, waveform, sr, hf_token, force_diarize, min_segment):
+def get_diarization(audio_path, waveform, sr, hf_token, force_diarize, min_segment,
+                     min_speakers=None, max_speakers=None):
     cache_path = diarization_cache_path(audio_path)
     if not force_diarize and _cache_is_fresh(cache_path, audio_path):
         print(f"Reusing cached diarization: {cache_path}")
         return load_diarization_cache(cache_path)
-    segments = run_diarization(waveform, sr, hf_token, min_segment)
+    segments = run_diarization(waveform, sr, hf_token, min_segment, min_speakers, max_speakers)
     save_diarization_cache(cache_path, segments, audio_path)
     return segments
 
@@ -332,7 +343,8 @@ def write_txt(results, path):
 
 def identify_mode(audio_path, hf_token, args):
     waveform, sr, audio_np = load_audio(audio_path)
-    raw_segments = get_diarization(audio_path, waveform, sr, hf_token, args.force_diarize, args.min_segment)
+    raw_segments = get_diarization(audio_path, waveform, sr, hf_token, args.force_diarize, args.min_segment,
+                                    getattr(args, "min_speakers", None), getattr(args, "max_speakers", None))
     merged = merge_segments(raw_segments, args.merge_gap)
 
     longest_by_speaker = {}
@@ -372,7 +384,8 @@ def identify_mode(audio_path, hf_token, args):
 
 def transcribe_mode(audio_path, hf_token, args):
     waveform, sr, audio_np = load_audio(audio_path)
-    raw_segments = get_diarization(audio_path, waveform, sr, hf_token, args.force_diarize, args.min_segment)
+    raw_segments = get_diarization(audio_path, waveform, sr, hf_token, args.force_diarize, args.min_segment,
+                                    getattr(args, "min_speakers", None), getattr(args, "max_speakers", None))
     merged = merge_segments(raw_segments, args.merge_gap)
     print(f"{len(raw_segments)} raw diarized turns merged into {len(merged)} segments to transcribe.")
 
@@ -425,6 +438,8 @@ def main():
     parser.add_argument("--cpu-threads", type=int, default=0, help="0 = let CTranslate2 pick (uses all cores)")
     parser.add_argument("--merge-gap", type=float, default=MERGE_GAP_SECONDS, help="Seconds; merge same-speaker turns closer than this")
     parser.add_argument("--min-segment", type=float, default=MIN_SEGMENT_SECONDS, help="Drop diarized turns shorter than this (seconds)")
+    parser.add_argument("--min-speakers", type=int, default=None, help="Hint pyannote the minimum number of distinct speakers")
+    parser.add_argument("--max-speakers", type=int, default=None, help="Hint pyannote the maximum number of distinct speakers")
     parser.add_argument("--default-language", default=DEFAULT_LANGUAGE, help="Fallback language for unmapped speakers")
     parser.add_argument("--glossary", default=DEFAULT_GLOSSARY_PROMPT, help="initial_prompt text; pass '' to disable")
     parser.add_argument("--glossary-file", help="Read glossary text from a file instead of the built-in default")

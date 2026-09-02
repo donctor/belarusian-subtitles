@@ -1,0 +1,32 @@
+[
+  {
+    "slug": "ep01",
+    "title": "Episode 1",
+    "audio": "podcasts/ep01/audio.wav",
+    "language": "ru",
+    "max_speakers": 2
+  },
+  {
+    "slug": "ep02",
+    "title": "Episode 2",
+    "audio": "podcasts/ep02/audio.wav",
+    "language": "be",
+    "max_speakers": 3
+  },
+  {
+    "slug": "ep03-mixed",
+    "title": "Episode 3 (Ukrainian + Belarusian speakers)",
+    "audio": "podcasts/ep03-mixed/audio.wav",
+    "language": "ru",
+    "max_speakers": 2,
+    "mixed": true,
+    "note": "One speaker is Ukrainian, the other Belarusian. run_podcasts.py will run --identify first and stop; edit podcasts/ep03-mixed/speaker_languages.json to set each SPEAKER_xx's language/name (uk / be), then run run_podcasts.py again to transcribe."
+  },
+  {
+    "slug": "ep04-english",
+    "title": "Episode 4 (English)",
+    "audio": "podcasts/ep04-english/audio.wav",
+    "language": "en",
+    "max_speakers": 1
+  }
+]

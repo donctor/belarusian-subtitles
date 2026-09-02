@@ -49,6 +49,14 @@ _corrections.json
 # --- Old per-video working folders ---
 video1506/
 
+# --- Podcast pipeline: private per-episode inputs/outputs ---
+# (audio already covered above by *.wav/*.m4a/*.mp3; episodes.json holds
+# real filenames/titles -- episodes.example.json is the committed template)
+podcasts/
+episodes.json
+*_transcript.md
+*_be_qa_flags.txt
+
 # --- OS / editor / Python ---
 .DS_Store
 .claude/
