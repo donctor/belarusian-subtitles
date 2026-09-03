@@ -136,6 +136,27 @@ output instead of timed cues.
 | `run_podcasts.py` | Batch runner: processes every episode listed in `episodes.json`. |
 | `episodes.example.json` | Template for `episodes.json` (copy it and fill in your 29 real episodes — the real file is gitignored since it lists private filenames). |
 
+## Setup (once per computer)
+
+```bash
+pip install -r requirements.txt
+```
+
+installs `numpy`, `torch`, `torchaudio`, `faster-whisper`, `pyannote.audio`.
+You also need, separately (not installed by pip):
+- **ffmpeg** — Mac: `brew install ffmpeg`; Windows: `winget install ffmpeg` (or
+  download from ffmpeg.org and add it to PATH); Linux: your package manager.
+- **A free Hugging Face token**, for speaker diarization — see steps 1-5 in
+  `diarize_transcribe.py`'s module docstring. Once you have it:
+  - Mac/Linux (Terminal): `export HF_TOKEN=hf_xxxxxxxxxxxxxxxxxxxx`
+  - Windows (PowerShell): `$env:HF_TOKEN = "hf_xxxxxxxxxxxxxxxxxxxx"`
+
+  This only lasts for that one terminal window — you'll need to set it again
+  next time you open a new terminal to run the pipeline, unless you add it to
+  your shell profile / Windows environment variables permanently.
+- **hunspell** + a `be_BY` dictionary — only needed for the Belarusian QA
+  spell-check pass (`*_be_qa_flags.txt`); everything else works without it.
+
 ## How to run
 
 ```bash

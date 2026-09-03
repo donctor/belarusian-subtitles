@@ -1,0 +1,14 @@
+# pip install -r requirements.txt
+#
+# Also needed, but NOT installed via pip:
+#   - ffmpeg (to extract audio from video)          https://ffmpeg.org/download.html
+#   - hunspell + the be_BY dictionary (spell-check QA pass, Belarusian only)
+#
+# A free Hugging Face token is also required for speaker diarization -- see
+# the README ("HF_TOKEN") and diarize_transcribe.py's module docstring.
+
+numpy
+torch
+torchaudio
+faster-whisper
+pyannote.audio
