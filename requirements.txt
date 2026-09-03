@@ -10,5 +10,6 @@
 numpy
 torch
 torchaudio
+soundfile
 faster-whisper
 pyannote.audio

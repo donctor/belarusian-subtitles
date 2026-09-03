@@ -113,20 +113,62 @@ DEFAULT_GLOSSARY_PROMPT = ", ".join(GLOSSARY_TERMS)
 # Audio I/O -- load once, slice in memory
 # ---------------------------------------------------------------------------
 
+def _read_via_soundfile(audio_path):
+    import soundfile as sf
+    return sf.read(str(audio_path), dtype="float32", always_2d=True)  # (frames, channels), sr
+
+
+def _read_via_ffmpeg(audio_path):
+    """Fallback for formats libsndfile can't read directly (some mp3/m4a
+    builds): shell out to the ffmpeg CLI (already required by this pipeline
+    to extract audio in the first place) to decode to a temporary 16kHz mono
+    WAV, then read that with soundfile."""
+    import subprocess
+    import tempfile
+
+    import soundfile as sf
+
+    fd, tmp_path = tempfile.mkstemp(suffix=".wav")
+    os.close(fd)
+    try:
+        subprocess.run(
+            ["ffmpeg", "-y", "-i", str(audio_path), "-ac", "1", "-ar", "16000", tmp_path],
+            check=True, capture_output=True,
+        )
+        return sf.read(tmp_path, dtype="float32", always_2d=True)
+    finally:
+        os.unlink(tmp_path)
+
+
 def load_audio(audio_path):
     """Decode the whole file into memory once. Returns (waveform_tensor,
     sample_rate, mono_numpy_array). waveform_tensor is kept around because
     pyannote accepts it directly (avoiding a second read of the file from
-    disk); mono_numpy_array is what we slice per-segment for Whisper."""
+    disk); mono_numpy_array is what we slice per-segment for Whisper.
+
+    Reads via soundfile (libsndfile), NOT torchaudio.load(). Recent
+    torchaudio versions default to a "torchcodec" backend that needs FFmpeg's
+    *shared libraries* wired up in a very particular way (especially fragile
+    on Windows, where it fails even with a working `ffmpeg` CLI on PATH);
+    soundfile has no such dependency for the plain WAV files this pipeline
+    expects, sidestepping that whole failure mode. Non-WAV input falls back
+    to shelling out to the ffmpeg CLI.
+    """
     import torch
-    import torchaudio
 
     print(f"Loading audio into memory: {audio_path}")
-    waveform, sr = torchaudio.load(audio_path)  # (channels, samples), float32
+    try:
+        data, sr = _read_via_soundfile(audio_path)
+    except Exception as e:
+        print(f"  soundfile couldn't read this directly ({e}); decoding via ffmpeg...")
+        data, sr = _read_via_ffmpeg(audio_path)
+
+    waveform = torch.from_numpy(data.T)  # (channels, samples)
     if waveform.shape[0] > 1:
         waveform = waveform.mean(dim=0, keepdim=True)
     if sr != 16000:
         print(f"  Resampling {sr}Hz -> 16000Hz...")
+        import torchaudio
         waveform = torchaudio.functional.resample(waveform, sr, 16000)
         sr = 16000
     audio_np = waveform.squeeze(0).numpy().astype(np.float32)
