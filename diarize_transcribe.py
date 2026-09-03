@@ -265,9 +265,13 @@ def run_diarization(waveform, sr, hf_token, min_segment=MIN_SEGMENT_SECONDS,
     _patch_environment_quirks()
 
     print("Loading diarization model (first run downloads ~1-2GB, cached after)...")
-    pipeline = Pipeline.from_pretrained(
-        "pyannote/speaker-diarization-3.1", use_auth_token=hf_token
-    )
+    try:
+        # huggingface_hub renamed use_auth_token -> token in newer releases and
+        # pyannote.audio's from_pretrained forwards whichever it was built
+        # against; try the current name first, fall back for older installs.
+        pipeline = Pipeline.from_pretrained("pyannote/speaker-diarization-3.1", token=hf_token)
+    except TypeError:
+        pipeline = Pipeline.from_pretrained("pyannote/speaker-diarization-3.1", use_auth_token=hf_token)
 
     device = torch.device("mps") if torch.backends.mps.is_available() else torch.device("cpu")
     pipeline.to(device)
