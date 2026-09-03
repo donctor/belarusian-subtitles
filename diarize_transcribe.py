@@ -52,8 +52,13 @@ You also need a free Hugging Face token, because pyannote's models are
     1. Create an account at https://huggingface.co/join
     2. Accept terms at https://huggingface.co/pyannote/speaker-diarization-3.1
     3. Accept terms at https://huggingface.co/pyannote/segmentation-3.0
-    4. Create a read-access token at https://huggingface.co/settings/tokens
-    5. Either `export HF_TOKEN=hf_xxx` before running, or pass --hf-token.
+    4. Accept terms at https://huggingface.co/pyannote/speaker-diarization-community-1
+       (newer pyannote.audio releases pull this in as an internal dependency
+       of the 3.1 pipeline even though you never reference it by name; if
+       you're on an older pyannote.audio you may not need this one, but
+       accepting it costs nothing if you don't)
+    5. Create a read-access token at https://huggingface.co/settings/tokens
+    6. Either `export HF_TOKEN=hf_xxx` before running, or pass --hf-token.
 
 USAGE:
     python3 diarize_transcribe.py audio127.wav --identify
