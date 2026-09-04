@@ -84,6 +84,13 @@ def run_one(ep, args):
         cmd += ["--min-speakers", str(ep["min_speakers"])]
     if ep.get("glossary_file"):
         cmd += ["--glossary-file", ep["glossary_file"]]
+    if not ep.get("mixed"):
+        # Single-language episode: speakers don't need telling apart, so skip
+        # diarization entirely (faster, no HF token/model needed). Only
+        # episodes marked "mixed" (different speakers, different languages)
+        # actually need diarization to route each speaker to the right
+        # language.
+        cmd += ["--no-diarize"]
     subprocess.run(cmd, check=True)
     return "done"
 

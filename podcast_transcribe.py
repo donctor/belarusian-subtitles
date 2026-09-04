@@ -245,7 +245,7 @@ def yaml_str(value):
     return json.dumps(value, ensure_ascii=False)
 
 
-def write_markdown(turns, speaker_stats, duration_seconds, audio_path, args):
+def write_markdown(turns, speaker_stats, duration_seconds, audio_path, args, diarized=True):
     languages_present = sorted({t["language"] for t in turns})
     speakers_yaml = []
     for speaker_id, stats in speaker_stats.items():
@@ -255,6 +255,9 @@ def write_markdown(turns, speaker_stats, duration_seconds, audio_path, args):
             f"    language: {yaml_str(stats['language'])}\n"
             f"    speaking_time_min: {stats['seconds'] / 60:.1f}"
         )
+
+    diarization_note = ("pyannote/speaker-diarization-3.1" if diarized
+                         else "none -- whole file transcribed directly, speakers not separated")
 
     front_matter = [
         "---",
@@ -266,7 +269,7 @@ def write_markdown(turns, speaker_stats, duration_seconds, audio_path, args):
         "speakers:",
         *speakers_yaml,
         f"transcribed_with: {yaml_str(f'faster-whisper {args.model}')}",
-        "diarization: pyannote/speaker-diarization-3.1",
+        f"diarization: {yaml_str(diarization_note)}",
         f"generated_at: {yaml_str(datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))}",
         "status: draft",
         "---",
@@ -275,6 +278,13 @@ def write_markdown(turns, speaker_stats, duration_seconds, audio_path, args):
 
     body = [f"# {args.title or args.slug}", ""]
     for turn in turns:
+        if turn["speaker"] == "ALL":
+            # Speakers weren't separated (--no-diarize) -- a per-speaker
+            # heading here would just be misleading, so skip straight to text.
+            for para in turn["paragraphs"]:
+                body.append(para)
+                body.append("")
+            continue
         lang_tag = LANGUAGE_NAMES.get(turn["language"], turn["language"])
         body.append(f"### {turn['name']} ({lang_tag})")
         body.append("")
@@ -293,14 +303,22 @@ def transcribe_mode(audio_path, hf_token, args):
     waveform, sr, audio_np = dt.load_audio(audio_path)
 
     single_speaker = args.max_speakers == 1
-    if single_speaker:
-        # One speaker -> nothing to diarize (no one to distinguish from), so
-        # skip pyannote entirely: no HF token, no ~1-2GB model download, no
-        # slow diarization pass. Transcribe the whole file in one go, using
-        # Whisper's own VAD to skip silences instead of diarized turns.
-        print("max-speakers=1 -- skipping diarization, transcribing the whole file directly.")
+    skip_diarization = args.no_diarize or single_speaker
+    if skip_diarization:
+        # Either genuinely one speaker, or --no-diarize (multiple speakers,
+        # same language, caller doesn't need them told apart -- just a
+        # readable transcript). Either way: no pyannote, no HF token, no
+        # ~1-2GB model download, no slow diarization pass. Transcribe the
+        # whole file in one go, using Whisper's own VAD to skip silences
+        # instead of diarized turns.
+        reason = "max-speakers=1" if single_speaker else "--no-diarize"
+        print(f"{reason} -- skipping diarization, transcribing the whole file directly.")
         duration = len(audio_np) / sr
-        merged = [{"start": 0.0, "end": duration, "speaker": "SPEAKER_00"}]
+        # SPEAKER_00 is accurate for a genuine single speaker; ALL is an
+        # honest label when --no-diarize is used on a multi-speaker episode
+        # (write_markdown renders it without a misleading per-speaker header).
+        sentinel = "SPEAKER_00" if single_speaker else "ALL"
+        merged = [{"start": 0.0, "end": duration, "speaker": sentinel}]
     else:
         raw_segments = dt.get_diarization(
             audio_path, waveform, sr, hf_token, args.force_diarize, args.min_segment,
@@ -318,8 +336,10 @@ def transcribe_mode(audio_path, hf_token, args):
     t0 = time.time()
     for i, seg in enumerate(merged, start=1):
         language, name = resolve_speaker(seg["speaker"], speaker_map, args.language)
+        if seg["speaker"] == "ALL" and seg["speaker"] not in speaker_map:
+            name = "All speakers"
         words, _ = transcribe_clip_words(model, audio_np, sr, seg, language, args.glossary,
-                                          vad_filter=single_speaker)
+                                          vad_filter=skip_diarization)
         if not words:
             continue
         para_texts = []
@@ -344,7 +364,7 @@ def transcribe_mode(audio_path, hf_token, args):
         sys.exit("No speech transcribed -- check the audio file and diarization.")
 
     duration_seconds = len(audio_np) / sr
-    write_markdown(turns, speaker_stats, duration_seconds, audio_path, args)
+    write_markdown(turns, speaker_stats, duration_seconds, audio_path, args, diarized=not skip_diarization)
     print(f"\nWrote {args.transcript_out}")
 
     if any(t["language"] == "be" for t in turns):
@@ -382,6 +402,10 @@ def main():
     parser.add_argument("--glossary", default="", help="Optional initial_prompt text: guest names, terms, etc.")
     parser.add_argument("--glossary-file", help="Read glossary text from a file instead of --glossary")
     parser.add_argument("--force-diarize", action="store_true")
+    parser.add_argument("--no-diarize", action="store_true",
+                         help="Skip diarization even with multiple speakers: transcribe the whole file "
+                              "in one pass, no per-speaker breakdown, no HF token needed. Use for "
+                              "single-language multi-speaker episodes where you just need readable text.")
 
     args = parser.parse_args()
 
@@ -398,9 +422,10 @@ def main():
     args.transcript_out = str(episode_dir / f"{args.slug}_transcript.md")
     args.qa_out = str(episode_dir / f"{args.slug}_be_qa_flags.txt")
 
-    # --transcribe with max-speakers=1 skips diarization entirely (see
-    # transcribe_mode), so it never touches pyannote and needs no HF token.
-    needs_hf_token = args.identify or args.max_speakers != 1
+    # --transcribe with --no-diarize or max-speakers=1 skips diarization
+    # entirely (see transcribe_mode), so it never touches pyannote and needs
+    # no HF token.
+    needs_hf_token = args.identify or not (args.no_diarize or args.max_speakers == 1)
     if needs_hf_token and not args.hf_token:
         sys.exit(
             "No Hugging Face token. Pass --hf-token or set HF_TOKEN env var. Needs 'read' "
