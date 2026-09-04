@@ -150,6 +150,10 @@ You also need, separately (not installed by pip):
   `diarize_transcribe.py`'s module docstring. Once you have it:
   - Mac/Linux (Terminal): `export HF_TOKEN=hf_xxxxxxxxxxxxxxxxxxxx`
   - Windows (PowerShell): `$env:HF_TOKEN = "hf_xxxxxxxxxxxxxxxxxxxx"`
+  - Not needed at all for a single-speaker episode (`--max-speakers 1`): there's
+    only one speaker to distinguish from, so diarization is skipped entirely
+    and the whole file is transcribed directly with Whisper's own silence
+    detection instead — faster, and no pyannote/HF dependency for that episode.
 
   This only lasts for that one terminal window — you'll need to set it again
   next time you open a new terminal to run the pipeline, unless you add it to

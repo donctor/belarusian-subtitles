@@ -105,7 +105,7 @@ def resolve_speaker(speaker_id, speaker_map, default_language):
 # transcription (word-level, so we can still break paragraphs on pauses)
 # ---------------------------------------------------------------------------
 
-def transcribe_clip_words(model, audio_np, sr, seg, language, initial_prompt):
+def transcribe_clip_words(model, audio_np, sr, seg, language, initial_prompt, vad_filter=False):
     clip = audio_np[int(seg["start"] * sr):int(seg["end"] * sr)]
     segments, info = model.transcribe(
         clip,
@@ -114,7 +114,11 @@ def transcribe_clip_words(model, audio_np, sr, seg, language, initial_prompt):
         initial_prompt=initial_prompt or None,
         beam_size=5,
         word_timestamps=True,
-        vad_filter=False,   # diarization already segmented speech
+        # Diarization already segmented speech for multi-speaker episodes, so
+        # Whisper's own VAD would be redundant there; for the single-speaker
+        # fast path (one clip = the whole file) it's needed to skip silences.
+        vad_filter=vad_filter,
+        vad_parameters=dict(min_silence_duration_ms=500) if vad_filter else None,
         condition_on_previous_text=True,
     )
     words = []
@@ -287,12 +291,23 @@ def write_markdown(turns, speaker_stats, duration_seconds, audio_path, args):
 
 def transcribe_mode(audio_path, hf_token, args):
     waveform, sr, audio_np = dt.load_audio(audio_path)
-    raw_segments = dt.get_diarization(
-        audio_path, waveform, sr, hf_token, args.force_diarize, args.min_segment,
-        args.min_speakers, args.max_speakers,
-    )
-    merged = dt.merge_segments(raw_segments, args.merge_gap)
-    print(f"{len(raw_segments)} raw diarized turns merged into {len(merged)} segments to transcribe.")
+
+    single_speaker = args.max_speakers == 1
+    if single_speaker:
+        # One speaker -> nothing to diarize (no one to distinguish from), so
+        # skip pyannote entirely: no HF token, no ~1-2GB model download, no
+        # slow diarization pass. Transcribe the whole file in one go, using
+        # Whisper's own VAD to skip silences instead of diarized turns.
+        print("max-speakers=1 -- skipping diarization, transcribing the whole file directly.")
+        duration = len(audio_np) / sr
+        merged = [{"start": 0.0, "end": duration, "speaker": "SPEAKER_00"}]
+    else:
+        raw_segments = dt.get_diarization(
+            audio_path, waveform, sr, hf_token, args.force_diarize, args.min_segment,
+            args.min_speakers, args.max_speakers,
+        )
+        merged = dt.merge_segments(raw_segments, args.merge_gap)
+        print(f"{len(raw_segments)} raw diarized turns merged into {len(merged)} segments to transcribe.")
 
     speaker_map = load_speaker_map(args.speaker_langs_file)
     model = dt.load_whisper_model(args.model, args.compute_type, args.cpu_threads)
@@ -303,7 +318,8 @@ def transcribe_mode(audio_path, hf_token, args):
     t0 = time.time()
     for i, seg in enumerate(merged, start=1):
         language, name = resolve_speaker(seg["speaker"], speaker_map, args.language)
-        words, _ = transcribe_clip_words(model, audio_np, sr, seg, language, args.glossary)
+        words, _ = transcribe_clip_words(model, audio_np, sr, seg, language, args.glossary,
+                                          vad_filter=single_speaker)
         if not words:
             continue
         para_texts = []
@@ -382,7 +398,10 @@ def main():
     args.transcript_out = str(episode_dir / f"{args.slug}_transcript.md")
     args.qa_out = str(episode_dir / f"{args.slug}_be_qa_flags.txt")
 
-    if not args.hf_token:
+    # --transcribe with max-speakers=1 skips diarization entirely (see
+    # transcribe_mode), so it never touches pyannote and needs no HF token.
+    needs_hf_token = args.identify or args.max_speakers != 1
+    if needs_hf_token and not args.hf_token:
         sys.exit(
             "No Hugging Face token. Pass --hf-token or set HF_TOKEN env var. Needs 'read' "
             "access + accepted terms for pyannote/speaker-diarization-3.1 and "
