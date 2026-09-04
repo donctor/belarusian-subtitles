@@ -304,8 +304,13 @@ def run_diarization(waveform, sr, hf_token, min_segment=MIN_SEGMENT_SECONDS,
         else:
             raise
 
+    # pyannote.audio 4.x wraps the result in a DiarizeOutput object with the
+    # actual Annotation at .speaker_diarization; older versions return the
+    # Annotation directly (which has no such attribute, so it's unchanged).
+    annotation = getattr(diarization, "speaker_diarization", diarization)
+
     segments = []
-    for turn, _, speaker in diarization.itertracks(yield_label=True):
+    for turn, _, speaker in annotation.itertracks(yield_label=True):
         if turn.end - turn.start >= min_segment:
             segments.append({"start": turn.start, "end": turn.end, "speaker": speaker})
     segments.sort(key=lambda s: s["start"])
